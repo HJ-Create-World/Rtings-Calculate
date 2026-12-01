@@ -8,6 +8,8 @@ import {
   fetchAppSystemStats,
   listAppUsers,
   updateAppUser,
+  fetchSystemServiceStatus,
+  updateSystemServiceStatus,
   authErrorMessage,
   type AppPermissions,
   type AppRole,
@@ -35,6 +37,8 @@ const editing = ref<{
 } | null>(null);
 
 const adminTab = ref<'users' | 'rules' | 'reviews'>('users');
+const serviceStatus = ref({ registrationEnabled: true, serviceLocked: false });
+const savingService = ref(false);
 const adminTabs = [
   { value: 'users' as const, label: '用户与权限' },
   { value: 'rules' as const, label: '数据与规则版本' },
@@ -65,16 +69,35 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [userList, systemStats] = await Promise.all([
+    const [userList, systemStats, status] = await Promise.all([
       listAppUsers(session.value.token),
-      fetchAppSystemStats(session.value.token)
+      fetchAppSystemStats(session.value.token),
+      fetchSystemServiceStatus()
     ]);
     users.value = userList;
     stats.value = systemStats;
+    serviceStatus.value = status;
   } catch (err) {
     error.value = authErrorMessage(err, '加载系统管理数据失败');
   } finally {
     loading.value = false;
+  }
+}
+
+async function saveServiceStatus() {
+  if (!session.value?.token) return;
+  savingService.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    serviceStatus.value = await updateSystemServiceStatus(session.value.token, serviceStatus.value);
+    notice.value = serviceStatus.value.serviceLocked
+      ? '系统服务已关闭，仅管理员可进入系统'
+      : '系统服务设置已更新';
+  } catch (err) {
+    error.value = authErrorMessage(err, '保存系统服务设置失败');
+  } finally {
+    savingService.value = false;
   }
 }
 
@@ -194,6 +217,30 @@ onMounted(() => {
 
       <p v-if="notice" class="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ notice }}</p>
       <p v-if="error" class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{{ error }}</p>
+
+      <section class="mb-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+        <h3 class="text-base font-semibold text-gray-900">注册与服务开关</h3>
+        <p :class="['mt-1 text-sm', mutedTextClass]">关闭注册后前端隐藏注册入口；关闭服务后非管理员账号立即失效</p>
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          <label class="rounded-lg bg-white p-3 text-sm shadow-sm">
+            <span class="flex items-center gap-2 font-medium text-gray-900">
+              <input v-model="serviceStatus.registrationEnabled" type="checkbox" class="h-4 w-4" />
+              开放注册入口
+            </span>
+          </label>
+          <label class="rounded-lg bg-white p-3 text-sm shadow-sm">
+            <span class="flex items-center gap-2 font-medium text-gray-900">
+              <input v-model="serviceStatus.serviceLocked" type="checkbox" class="h-4 w-4" />
+              关闭系统服务
+            </span>
+          </label>
+        </div>
+        <div class="mt-4 flex justify-end">
+          <button :class="primaryButtonClass" :disabled="savingService" @click="saveServiceStatus">
+            {{ savingService ? '保存中…' : '保存服务设置' }}
+          </button>
+        </div>
+      </section>
 
       <div class="overflow-x-auto rounded-xl border border-gray-200">
         <table class="min-w-full divide-y divide-gray-200 text-sm">

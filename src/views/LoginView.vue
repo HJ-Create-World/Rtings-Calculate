@@ -6,7 +6,7 @@ import { useAuth } from '../composables/useAuth';
 import { cardClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../utils/ui';
 
 const router = useRouter();
-const { login, submitting } = useAuth();
+const { login, submitting, registrationEnabled } = useAuth();
 
 const account = ref('');
 const password = ref('');
@@ -98,9 +98,12 @@ async function submit() {
               <span class="h-px flex-1 bg-gray-200"></span>
             </div>
 
-            <RouterLink to="/register" :class="secondaryButtonClass" class="text-center">
+            <RouterLink v-if="registrationEnabled" to="/register" :class="secondaryButtonClass" class="text-center">
               注册新账号
             </RouterLink>
+            <p v-else class="rounded-lg bg-gray-50 p-3 text-center text-xs text-gray-500">
+              注册入口已关闭，请联系系统管理员
+            </p>
           </form>
         </div>
       </section>

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.app_users (
   password_hash text NOT NULL,
   role text NOT NULL DEFAULT 'user' CHECK (role IN ('admin','engineer','user')),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','banned')),
-  permissions jsonb NOT NULL DEFAULT '{"data_view":true,"score_entry":true,"test_method":false}'::jsonb,
+  permissions jsonb NOT NULL DEFAULT '{"data_view":false,"score_entry":false,"test_method":false}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   last_login_at timestamptz
@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS public.app_sessions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.app_system_settings (
+  id integer PRIMARY KEY DEFAULT 1 CHECK (id=1),
+  registration_enabled boolean NOT NULL DEFAULT true,
+  service_locked boolean NOT NULL DEFAULT false,
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS app_users_account_lower_key ON public.app_users (lower(account));
 CREATE UNIQUE INDEX IF NOT EXISTS app_users_employee_no_key ON public.app_users (employee_no);
 CREATE INDEX IF NOT EXISTS app_sessions_user_id_idx ON public.app_sessions (user_id, expires_at);
@@ -35,11 +43,11 @@ REVOKE ALL ON public.app_users FROM PUBLIC;
 REVOKE ALL ON public.app_sessions FROM PUBLIC;
 
 -- app_register(p_account, p_employee_no, p_name, p_password)
--- 注册用户。第一个账号为系统管理员；后续账号默认普通用户，test_method=false。
+-- 注册用户。第一个账号为系统管理员；后续账号默认无任何模块权限，须管理员手动开放。
 -- 返回 jsonb：{ token, expiresAt, user }。
 
 -- app_login(p_account, p_password)
--- 校验 bcrypt 密码、检查封禁状态、撤销旧会话并创建 24 小时会话。
+-- 校验 bcrypt 密码、检查封禁状态与服务锁；撤销旧会话并创建 24 小时会话。
 -- 返回 jsonb：{ token, expiresAt, user }。
 
 -- app_session_user(p_token) RETURNS app_users
@@ -197,8 +205,12 @@ CREATE TABLE IF NOT EXISTS public.rule_update_reviews (
 
 -- app_create_rule_version / app_list_rule_versions / app_get_rule_version
 -- 创建规则版本快照，并把节点 / 映射写入索引表；首个版本自动 active。
--- app_get_active_rule / app_get_rule_by_version
--- 前端评分运行时读取当前 active 规则；历史评测按 rule_version 读取原版本。
+-- app_get_public_system_status / app_set_system_settings
+-- 公开读取注册开关与服务锁；管理员可关闭注册、关闭系统服务。
+-- app_register
+-- 后续注册账号默认无任何模块权限，必须管理员手动开放。
+-- app_login
+-- 服务关闭时拒绝非管理员登录；Node 登录接口按 IP+账号限流。
 
 -- app_change_rule_version_status / app_list_rule_activation_logs
 -- 管理员激活新版本或回滚历史版本，写入激活日志；同一时间只有一个 active。

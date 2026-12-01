@@ -11,6 +11,12 @@ import {
   listUsageEvents,
   callExternalModel,
 } from './aiService.mjs';
+import {
+  registerAppUser,
+  loginAppUser,
+  logoutAppUser,
+  fetchPublicSystemStatus,
+} from './authService.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -61,6 +67,32 @@ function sendJson(res, status, payload) {
 async function handleApi(req, res, url) {
   const token = bearerToken(req);
   const path = url.pathname;
+
+  if (req.method === 'GET' && path === '/api/system/status') {
+    return sendJson(res, 200, await fetchPublicSystemStatus());
+  }
+
+  if (req.method === 'POST' && path === '/api/auth/register') {
+    const body = await readBody(req);
+    if (!body.account || !body.employeeNo || !body.name || !body.password) {
+      return sendJson(res, 400, { error: '缺少注册信息' });
+    }
+    return sendJson(res, 200, await registerAppUser(req, body));
+  }
+
+  if (req.method === 'POST' && path === '/api/auth/login') {
+    const body = await readBody(req);
+    if (!body.account || !body.password) {
+      return sendJson(res, 400, { error: '缺少账号或密码' });
+    }
+    return sendJson(res, 200, await loginAppUser(req, body));
+  }
+
+  if (req.method === 'POST' && path === '/api/auth/logout') {
+    if (!token) return sendJson(res, 401, { error: '缺少登录 token' });
+    await logoutAppUser(token);
+    return sendJson(res, 200, { ok: true });
+  }
 
   if (!token) return sendJson(res, 401, { error: '缺少登录 token' });
 

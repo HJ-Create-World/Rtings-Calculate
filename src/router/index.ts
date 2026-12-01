@@ -28,6 +28,18 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/register', name: 'register', component: RegisterView, meta: { public: true } },
     { path: '/forbidden', name: 'forbidden', component: AccessDeniedView, meta: { public: true } },
+    {
+      path: '/service-locked',
+      name: 'serviceLocked',
+      component: AccessDeniedView,
+      props: {
+        title: '系统服务已关闭',
+        message: '当前系统服务已关闭，仅系统管理员可进入系统。',
+        showBack: false,
+        showHome: false
+      },
+      meta: { public: true }
+    },
     { path: '/trace', redirect: '/history' }
   ],
   scrollBehavior() {
@@ -38,7 +50,12 @@ export const router = createRouter({
 router.beforeEach(async to => {
   const auth = useAuth();
   await auth.initializeAuth();
+  await auth.initializeSystemServiceStatus();
   await initializeRuleRuntime();
+
+  if (to.name !== 'serviceLocked' && auth.serviceLocked.value && !auth.isAdmin.value) {
+    return { path: '/service-locked' };
+  }
 
   if (to.meta.public) return true;
 

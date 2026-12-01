@@ -3,6 +3,7 @@ import {
   authErrorMessage,
   changeAppPassword,
   fetchCurrentUser,
+  fetchSystemServiceStatus,
   loginAppUser,
   logoutAppUser,
   registerAppUser,
@@ -18,6 +19,11 @@ const initializing = ref(Boolean(session.value));
 const submitting = ref(false);
 const initialized = ref(false);
 let initPromise: Promise<void> | null = null;
+
+const registrationEnabled = ref(true);
+const serviceLocked = ref(false);
+const serviceStatusLoaded = ref(false);
+let serviceStatusPromise: Promise<void> | null = null;
 
 const currentUser = computed(() => session.value?.user ?? null);
 const isAdmin = computed(() => currentUser.value?.role === 'admin');
@@ -62,6 +68,25 @@ async function initializeAuth(): Promise<void> {
   })();
 
   return initPromise;
+}
+
+async function initializeSystemServiceStatus(force = false): Promise<void> {
+  if (serviceStatusLoaded.value && !force) return;
+  if (serviceStatusPromise && !force) return serviceStatusPromise;
+
+  serviceStatusPromise = (async () => {
+    try {
+      const status = await fetchSystemServiceStatus();
+      registrationEnabled.value = status.registrationEnabled;
+      serviceLocked.value = status.serviceLocked;
+      serviceStatusLoaded.value = true;
+    } catch {
+      registrationEnabled.value = true;
+      serviceLocked.value = false;
+    }
+  })();
+
+  await serviceStatusPromise;
 }
 
 async function login(account: string, password: string) {
@@ -136,6 +161,10 @@ export function useAuth() {
     submitting,
     isLoggedIn,
     isAdmin,
+    registrationEnabled,
+    serviceLocked,
+    serviceStatusLoaded,
+    initializeSystemServiceStatus,
     hasPermission,
     canViewData,
     canEnterScore,

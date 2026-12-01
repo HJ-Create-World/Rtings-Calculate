@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import PasswordInput from '../components/PasswordInput.vue';
 import { useAuth } from '../composables/useAuth';
 import { cardClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../utils/ui';
 
 const router = useRouter();
-const { register, submitting } = useAuth();
+const { register, submitting, registrationEnabled, initializeSystemServiceStatus } = useAuth();
+
+onMounted(() => {
+  void initializeSystemServiceStatus();
+});
 
 const account = ref('');
 const employeeNo = ref('');
@@ -61,8 +65,8 @@ async function submit() {
         </p>
         <div class="mt-8 grid gap-3 text-sm text-gray-700">
           <div class="rounded-xl bg-white/80 p-3 shadow-sm">首个注册账号自动成为系统管理员</div>
-          <div class="rounded-xl bg-white/80 p-3 shadow-sm">后续账号默认为普通用户</div>
-          <div class="rounded-xl bg-white/80 p-3 shadow-sm">普通用户默认开放数据查看与评分录入</div>
+          <div class="rounded-xl bg-white/80 p-3 shadow-sm">后续账号默认无任何模块权限</div>
+          <div class="rounded-xl bg-white/80 p-3 shadow-sm">需管理员手动开放数据查看 / 评分录入 / 测试方法</div>
         </div>
       </section>
 
@@ -70,10 +74,13 @@ async function submit() {
         <div class="mx-auto w-full max-w-lg">
           <div class="text-center lg:text-left">
             <h1 class="text-2xl font-semibold tracking-tight text-gray-900">注册账号</h1>
-            <p class="mt-2 text-sm text-gray-500">请填写系统身份信息并设置登录密码</p>
-          </div>
+          <p class="mt-2 text-sm text-gray-500">请填写系统身份信息并设置登录密码</p>
+          <p v-if="!registrationEnabled" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
+            注册入口已关闭，请联系系统管理员。
+          </p>
+        </div>
 
-          <form class="mt-8 grid gap-5" @submit.prevent="submit">
+        <form class="mt-8 grid gap-5" :class="{ 'opacity-60': !registrationEnabled }" @submit.prevent="submit">
             <label class="grid gap-2 text-sm">
               <span class="font-medium text-gray-700">账号 *</span>
               <input
@@ -129,8 +136,8 @@ async function submit() {
 
             <p v-if="error" class="rounded-lg bg-red-50 p-3 text-sm text-red-600">{{ error }}</p>
 
-            <button type="submit" :class="primaryButtonClass" :disabled="submitting">
-              {{ submitting ? '注册中…' : '注册并登录' }}
+            <button type="submit" :class="primaryButtonClass" :disabled="submitting || !registrationEnabled">
+              {{ submitting ? '注册中…' : registrationEnabled ? '注册并登录' : '注册已关闭' }}
             </button>
 
             <RouterLink to="/login" :class="secondaryButtonClass" class="text-center">

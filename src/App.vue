@@ -6,16 +6,21 @@ import { useAuth } from './composables/useAuth';
 
 const route = useRoute();
 const router = useRouter();
-const { currentUser, isLoggedIn, isAdmin, canViewTestMethod, logout, submitting } = useAuth();
+const { currentUser, isLoggedIn, isAdmin, canViewData, canEnterScore, canViewTestMethod, serviceLocked, logout, submitting } = useAuth();
 
 const navItems = computed(() => {
-  const items = [
-    { to: '/', label: 'Rtings评分' },
-    { to: '/history', label: '详细参数' },
-    { to: '/drilldown', label: '维度对比' },
-    { to: '/entry', label: '评分录入' },
-    { to: '/cloud', label: '云端数据' }
-  ];
+  const items: Array<{ to: string; label: string }> = [];
+  if (canViewData.value) {
+    items.push(
+      { to: '/', label: 'Rtings评分' },
+      { to: '/history', label: '详细参数' },
+      { to: '/drilldown', label: '维度对比' },
+      { to: '/cloud', label: '云端数据' }
+    );
+  }
+  if (canEnterScore.value) {
+    items.push({ to: '/entry', label: '评分录入' });
+  }
   if (canViewTestMethod.value) {
     items.push({ to: '/methods', label: '测试方法' });
   }
@@ -106,6 +111,13 @@ async function handleLogout() {
             </button>
           </div>
         </div>
+
+        <p
+          v-if="serviceLocked && isLoggedIn && isAdmin"
+          class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        >
+          系统服务已关闭：仅系统管理员可进入系统。
+        </p>
 
         <nav
           v-if="isLoggedIn"

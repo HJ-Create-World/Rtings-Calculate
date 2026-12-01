@@ -48,8 +48,8 @@ const SESSION_KEY = 'rtings-calculate:app-session:v1';
 function normalizePermissions(value: unknown): AppPermissions {
   const raw = (value ?? {}) as Partial<AppPermissions>;
   return {
-    data_view: raw.data_view !== false,
-    score_entry: raw.score_entry !== false,
+    data_view: raw.data_view === true,
+    score_entry: raw.score_entry === true,
     test_method: raw.test_method === true
   };
 }
@@ -111,27 +111,60 @@ export function authErrorMessage(error: unknown, fallback = '操作失败'): str
   return cloudErrorMessage(error, fallback);
 }
 
-export async function registerAppUser(input: RegisterInput): Promise<AppSession> {
+export interface SystemServiceStatus {
+  registrationEnabled: boolean;
+  serviceLocked: boolean;
+}
+
+async function authServerRequest(path: string, body?: unknown) {
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = (payload as { error?: string })?.error || `请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return payload as Record<string, unknown>;
+}
+
+export async function fetchSystemServiceStatus(): Promise<SystemServiceStatus> {
+  const result = await authServerRequest('/api/system/status');
+  return {
+    registrationEnabled: result.registrationEnabled !== false,
+    serviceLocked: result.serviceLocked === true
+  };
+}
+
+export async function updateSystemServiceStatus(
+  token: string,
+  patch: { registrationEnabled: boolean; serviceLocked: boolean }
+): Promise<SystemServiceStatus> {
   const result = unwrap(
-    await rpcWithRetry('app_register', {
-      p_account: input.account,
-      p_employee_no: input.employeeNo,
-      p_name: input.name,
-      p_password: input.password
+    await rpcWithRetry('app_set_system_settings', {
+      p_token: token,
+      p_registration_enabled: patch.registrationEnabled,
+      p_service_locked: patch.serviceLocked
     })
   );
+  const row = result as Record<string, unknown>;
+  return {
+    registrationEnabled: row.registrationEnabled !== false,
+    serviceLocked: row.serviceLocked === true
+  };
+}
+
+export async function registerAppUser(input: RegisterInput): Promise<AppSession> {
+  const result = await authServerRequest('/api/auth/register', input);
   const session = normalizeSession(result);
   writeStoredSession(session);
   return session;
 }
 
 export async function loginAppUser(account: string, password: string): Promise<AppSession> {
-  const result = unwrap(
-    await rpcWithRetry('app_login', {
-      p_account: account,
-      p_password: password
-    })
-  );
+  const result = await authServerRequest('/api/auth/login', { account, password });
   const session = normalizeSession(result);
   writeStoredSession(session);
   return session;
@@ -145,7 +178,16 @@ export async function fetchCurrentUser(token: string): Promise<AppUser> {
 }
 
 export async function logoutAppUser(token: string): Promise<void> {
-  await rpcWithRetry('app_logout', { p_token: token });
+  const response = await fetch('/api/auth/logout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    }
+  });
+  if (!response.ok) {
+    await rpcWithRetry('app_logout', { p_token: token });
+  }
   writeStoredSession(null);
 }
 
