@@ -4,6 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rtings Calculate</title>
+    <script>
+      (function () {
+        try {
+          var allowed = ['native', 'corporate', 'paper', 'swiss', 'dark'];
+          var theme = localStorage.getItem('rtings.theme');
+          if (theme && allowed.indexOf(theme) !== -1) {
+            document.documentElement.dataset.theme = theme;
+            if (theme === 'dark') document.documentElement.style.colorScheme = 'dark';
+          } else {
+            document.documentElement.dataset.theme = 'native';
+          }
+        } catch (error) {
+          document.documentElement.dataset.theme = 'native';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

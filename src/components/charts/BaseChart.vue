@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Chart from 'chart.js/auto';
 import type { ChartConfiguration, Plugin } from 'chart.js';
+import { applyChartTheme } from '../../utils/chartTheme';
 
 const props = defineProps<{
   configuration: ChartConfiguration;
@@ -17,9 +18,10 @@ const whiteBackgroundPlugin: Plugin = {
   id: 'whiteBackground',
   beforeDraw(chart) {
     const { ctx } = chart;
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--chart-bg').trim() || '#ffffff';
     ctx.save();
     ctx.globalCompositeOperation = 'destination-over';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, chart.width, chart.height);
     ctx.restore();
   }
@@ -34,7 +36,8 @@ const exportTitlePlugin: Plugin = {
     if (!chartArea || chartArea.top < 28) return;
     ctx.save();
     ctx.font = '600 16px "Microsoft YaHei", "PingFang SC", system-ui, sans-serif';
-    ctx.fillStyle = '#111827';
+    const textColor = getComputedStyle(document.documentElement).getPropertyValue('--chart-text').trim() || '#111827';
+    ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(title, chart.width / 2, Math.max(18, chartArea.top - 22));
@@ -73,7 +76,15 @@ function downloadPng(fileName: string) {
   link.click();
 }
 
-onMounted(render);
+function handleThemeChange() {
+  applyChartTheme();
+  render();
+}
+
+onMounted(() => {
+  render();
+  window.addEventListener('rtings:theme-change', handleThemeChange);
+});
 
 watch(
   () => [props.configuration, props.chartTitle],
@@ -82,6 +93,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  window.removeEventListener('rtings:theme-change', handleThemeChange);
   chart?.destroy();
   chart = undefined;
 });
