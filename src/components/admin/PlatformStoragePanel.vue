@@ -105,7 +105,7 @@ onMounted(async () => {
         断开授权
       </button>
       <span v-if="status?.expiresAt" :class="['text-xs', mutedTextClass]">
-        授权有效期至 {{ new Date(status.expiresAt).toLocaleString('zh-CN') }}
+        当前访问凭证有效期至 {{ new Date(status.expiresAt).toLocaleString('zh-CN') }}（系统自动续期）
       </span>
     </div>
 
