@@ -1,4 +1,29 @@
-import { cloudErrorMessage, rpcWithRetry } from './cloud';
+import { cloud as cloudClient, cloudErrorMessage, rpcWithRetry } from './cloud';
+
+export type TestMethodMediaKind = 'image' | 'document' | 'video';
+
+export interface TestMethodMedia {
+  id: string;
+  nodeId: string;
+  kind: TestMethodMediaKind;
+  storagePath: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+interface MediaUploadTicket {
+  nodeId: string;
+  kind: TestMethodMediaKind;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+  signedUrl: string;
+  token: string;
+}
 
 export interface TestMethodDoc {
   nodeId: string;
@@ -58,6 +83,114 @@ export async function saveTestMethodDoc(
     notes: String(result.notes ?? ''),
     updatedAt: result.updatedAt ? String(result.updatedAt) : null
   };
+}
+
+function normalizeMedia(raw: Record<string, unknown>): TestMethodMedia {
+  return {
+    id: String(raw.id),
+    nodeId: String(raw.nodeId),
+    kind: String(raw.kind) as TestMethodMediaKind,
+    storagePath: String(raw.storagePath),
+    fileName: String(raw.fileName),
+    mimeType: String(raw.mimeType ?? ''),
+    sizeBytes: Number(raw.sizeBytes ?? 0),
+    uploadedBy: String(raw.uploadedBy),
+    createdAt: String(raw.createdAt ?? '')
+  };
+}
+
+export async function listTestMethodMedia(token: string, nodeId: string): Promise<TestMethodMedia[]> {
+  const result = unwrap(
+    await rpcWithRetry('app_list_test_method_media', {
+      p_token: token,
+      p_node_id: nodeId
+    })
+  );
+  return Array.isArray(result)
+    ? result.map(item => normalizeMedia(item as Record<string, unknown>))
+    : [];
+}
+
+async function mediaServerRequest<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(init?.headers ?? {})
+    }
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error((payload as { error?: string })?.error || `请求失败（HTTP ${response.status}）`);
+  }
+  return payload as T;
+}
+
+export async function uploadTestMethodMedia(
+  token: string,
+  input: {
+    nodeId: string;
+    kind: TestMethodMediaKind;
+    file: File;
+  }
+): Promise<TestMethodMedia> {
+  const ticket = await mediaServerRequest<MediaUploadTicket>(token, '/api/test-method-media/sign-upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      nodeId: input.nodeId,
+      kind: input.kind,
+      fileName: input.file.name,
+      mimeType: input.file.type,
+      sizeBytes: input.file.size
+    })
+  });
+
+  const uploadResult = await cloudClient.storage.uploadToSignedUrl(
+    ticket.storagePath,
+    ticket.token,
+    input.file,
+    {
+      contentType: ticket.mimeType,
+      cacheControl: '3600'
+    }
+  );
+  if (uploadResult.error) {
+    throw new Error(uploadResult.error.message || '文件上传失败');
+  }
+
+  const committed = await mediaServerRequest<{ media: Record<string, unknown> }>(
+    token,
+    '/api/test-method-media',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        nodeId: ticket.nodeId,
+        kind: ticket.kind,
+        storagePath: ticket.storagePath,
+        fileName: ticket.fileName,
+        mimeType: ticket.mimeType,
+        sizeBytes: ticket.sizeBytes
+      })
+    }
+  );
+  return normalizeMedia(committed.media);
+}
+
+export async function getTestMethodMediaUrl(
+  token: string,
+  mediaId: string
+): Promise<{ url: string; expiresIn: number }> {
+  return mediaServerRequest(token, `/api/test-method-media/${encodeURIComponent(mediaId)}/url`, {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+}
+
+export async function deleteTestMethodMedia(token: string, mediaId: string): Promise<void> {
+  await mediaServerRequest(token, `/api/test-method-media/${encodeURIComponent(mediaId)}`, {
+    method: 'DELETE'
+  });
 }
 
 export function testMethodErrorMessage(error: unknown, fallback = '测试方法加载失败'): string {

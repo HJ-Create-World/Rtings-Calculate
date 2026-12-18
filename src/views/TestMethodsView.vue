@@ -8,10 +8,16 @@ import { rtingsBaselinesV3 } from '../data/rtingsRule';
 import { useAuth } from '../composables/useAuth';
 import { useRuleRuntime } from '../composables/useRuleRuntime';
 import {
+  deleteTestMethodMedia,
   fetchTestMethodDoc,
+  getTestMethodMediaUrl,
+  listTestMethodMedia,
   saveTestMethodDoc,
   testMethodErrorMessage,
-  type TestMethodDoc
+  uploadTestMethodMedia,
+  type TestMethodDoc,
+  type TestMethodMedia,
+  type TestMethodMediaKind
 } from '../services/testMethods';
 import type { ObjectiveMapping, ScoreNode } from '../core/types';
 import { cardClass, inputClass, mutedTextClass, primaryButtonClass, secondaryButtonClass, sectionTitleClass } from '../utils/ui';
@@ -19,7 +25,7 @@ import { cardClass, inputClass, mutedTextClass, primaryButtonClass, secondaryBut
 const route = useRoute();
 const router = useRouter();
 const { currentRule } = useRuleRuntime();
-const { session } = useAuth();
+const { session, currentUser, isAdmin } = useAuth();
 
 const props = defineProps<{ rangeMax?: number }>();
 
@@ -250,6 +256,24 @@ const methodSaving = ref(false);
 const methodEditing = ref(false);
 const methodError = ref('');
 const methodNotice = ref('');
+const mediaList = ref<TestMethodMedia[]>([]);
+const mediaLoading = ref(false);
+const mediaUploading = ref(false);
+const mediaError = ref('');
+const mediaNotice = ref('');
+const uploadKind = ref<TestMethodMediaKind>('image');
+const previewMedia = ref<{ media: TestMethodMedia; url: string } | null>(null);
+const previewLoadingId = ref('');
+const mediaKindOptions = [
+  { value: 'image', label: '图片' },
+  { value: 'video', label: '视频' },
+  { value: 'document', label: '文档' }
+];
+const mediaAccept: Record<TestMethodMediaKind, string> = {
+  image: 'image/png,image/jpeg,image/webp,image/gif',
+  video: 'video/mp4,video/webm,video/quicktime,video/x-matroska,video/ogg',
+  document: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip'
+};
 
 const hasMethodContent = computed(() =>
   methodFields.some(field => Boolean(methodDoc.value[field.key].trim()))
@@ -314,8 +338,120 @@ async function saveMethodDoc() {
   }
 }
 
+async function loadMethodMedia(nodeId: string) {
+  const token = session.value?.token;
+  mediaError.value = '';
+  mediaNotice.value = '';
+  mediaList.value = [];
+  previewMedia.value = null;
+  if (!token || !nodeId) return;
+  mediaLoading.value = true;
+  try {
+    mediaList.value = await listTestMethodMedia(token, nodeId);
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '附件资料加载失败');
+  } finally {
+    mediaLoading.value = false;
+  }
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function mediaKindLabel(kind: TestMethodMediaKind): string {
+  return kind === 'image' ? '图片' : kind === 'video' ? '视频' : '文档';
+}
+
+async function handleMediaFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  const token = session.value?.token;
+  if (!file || !token || !selectedNodeId.value) return;
+  mediaUploading.value = true;
+  mediaError.value = '';
+  mediaNotice.value = '';
+  try {
+    const media = await uploadTestMethodMedia(token, {
+      nodeId: selectedNodeId.value,
+      kind: uploadKind.value,
+      file
+    });
+    mediaList.value = [media, ...mediaList.value];
+    mediaNotice.value = `已上传：${media.fileName}`;
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '上传附件失败');
+  } finally {
+    mediaUploading.value = false;
+  }
+}
+
+async function openMedia(media: TestMethodMedia) {
+  const token = session.value?.token;
+  if (!token) return;
+  previewLoadingId.value = media.id;
+  mediaError.value = '';
+  try {
+    const result = await getTestMethodMediaUrl(token, media.id);
+    if (media.kind === 'image' || media.kind === 'video') {
+      previewMedia.value = { media, url: result.url };
+    } else {
+      window.open(result.url, '_blank', 'noopener,noreferrer');
+    }
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '打开附件失败');
+  } finally {
+    previewLoadingId.value = '';
+  }
+}
+
+async function downloadMedia(media: TestMethodMedia) {
+  const token = session.value?.token;
+  if (!token) return;
+  previewLoadingId.value = `download-${media.id}`;
+  mediaError.value = '';
+  try {
+    const result = await getTestMethodMediaUrl(token, media.id);
+    const downloadUrl = `${result.url}${result.url.includes('?') ? '&' : '?'}download=${encodeURIComponent(media.fileName)}`;
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = media.fileName;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '下载附件失败');
+  } finally {
+    previewLoadingId.value = '';
+  }
+}
+
+async function removeMedia(media: TestMethodMedia) {
+  const token = session.value?.token;
+  if (!token) return;
+  if (!window.confirm(`确定删除附件「${media.fileName}」？删除后无法恢复。`)) return;
+  mediaError.value = '';
+  mediaNotice.value = '';
+  try {
+    await deleteTestMethodMedia(token, media.id);
+    mediaList.value = mediaList.value.filter(item => item.id !== media.id);
+    if (previewMedia.value?.media.id === media.id) previewMedia.value = null;
+    mediaNotice.value = '附件已删除';
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '删除附件失败');
+  }
+}
+
 watch(selectedNodeId, nodeId => {
   void loadMethodDoc(nodeId);
+  void loadMethodMedia(nodeId);
 }, { immediate: true });
 
 const mappingTypeLabel = computed(() => {
@@ -484,7 +620,92 @@ defineExpose({ goToTestMethod });
     </p>
   </section>
 
-  <section :class="cardClass" class="p-6">
+  <section :class="cardClass" class="mb-6 p-6">
+    <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div>
+        <h2 class="text-xl font-semibold tracking-tight text-gray-900">相关资料附件</h2>
+        <p :class="['mt-2 text-sm', mutedTextClass]">
+          支持图片、文档与视频资料；由管理员统一授权云存储后，工程师使用本系统账号直接上传与查看。
+        </p>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-gray-500">
+        <span>{{ mediaList.length }} 个附件</span>
+      </div>
+    </div>
+
+    <div class="mt-4 grid gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 md:grid-cols-[180px_1fr]">
+      <UiSelect v-model="uploadKind" :options="mediaKindOptions" aria-label="选择附件类型" />
+      <label class="flex min-h-10 cursor-pointer items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
+        <input
+          type="file"
+          class="sr-only"
+          :accept="mediaAccept[uploadKind]"
+          :disabled="mediaUploading"
+          @change="handleMediaFile"
+        />
+        {{ mediaUploading ? '上传中…' : '选择文件并上传' }}
+      </label>
+    </div>
+    <p class="mt-2 text-xs text-gray-500">
+      图片 ≤ 20MB，文档 ≤ 100MB，视频 ≤ 500MB；支持 PNG/JPG/WebP、PDF/Office/文本、MP4/WebM/MOV。
+    </p>
+
+    <p v-if="mediaNotice" class="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ mediaNotice }}</p>
+    <p v-if="mediaError" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{{ mediaError }}</p>
+    <p v-if="mediaLoading" :class="['mt-4 text-sm', mutedTextClass]">正在读取附件资料…</p>
+    <p v-else-if="!mediaList.length" :class="['mt-4 text-sm', mutedTextClass]">
+      当前测试项还没有上传图片、文档或视频附件。
+    </p>
+
+    <div v-else class="mt-4 grid gap-3">
+      <article
+        v-for="media in mediaList"
+        :key="media.id"
+        class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
+              {{ mediaKindLabel(media.kind) }}
+            </span>
+            <p class="truncate text-sm font-medium text-gray-900">{{ media.fileName }}</p>
+          </div>
+          <p class="mt-1 text-xs text-gray-500">
+            {{ formatBytes(media.sizeBytes) }}
+            <template v-if="media.createdAt"> · {{ new Date(media.createdAt).toLocaleString('zh-CN') }}</template>
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-wrap gap-2">
+          <button
+            type="button"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            :disabled="previewLoadingId === media.id"
+            @click="openMedia(media)"
+          >
+            {{ previewLoadingId === media.id ? '打开中…' : '在线查看' }}
+          </button>
+          <button
+            type="button"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            :disabled="previewLoadingId === `download-${media.id}`"
+            @click="downloadMedia(media)"
+          >
+            下载
+          </button>
+          <button
+            v-if="isAdmin || media.uploadedBy === currentUser?.id"
+            type="button"
+            class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-100"
+            @click="removeMedia(media)"
+          >
+            删除
+          </button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section :class="cardClass" class="mb-6 p-6">
     <div class="mb-4 flex items-center justify-between gap-4">
       <h2 class="text-xl font-semibold tracking-tight text-gray-900">官方实测样本</h2>
       <span :class="['text-xs', mutedTextClass]">{{ officialSamples.length }} 条</span>
@@ -510,4 +731,39 @@ defineExpose({ goToTestMethod });
       </table>
     </div>
   </section>
+
+  <Teleport to="body">
+    <div
+      v-if="previewMedia"
+      class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="previewMedia.media.fileName"
+      @click.self="previewMedia = null"
+    >
+      <div class="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div class="flex items-center justify-between gap-4 border-b border-gray-200 px-4 py-3">
+          <p class="truncate text-sm font-semibold text-gray-900">{{ previewMedia.media.fileName }}</p>
+          <button type="button" class="rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100" @click="previewMedia = null">
+            关闭
+          </button>
+        </div>
+        <div class="flex max-h-[82vh] items-center justify-center overflow-auto bg-gray-950 p-3">
+          <img
+            v-if="previewMedia.media.kind === 'image'"
+            :src="previewMedia.url"
+            :alt="previewMedia.media.fileName"
+            class="max-h-[78vh] max-w-full object-contain"
+          />
+          <video
+            v-else-if="previewMedia.media.kind === 'video'"
+            :src="previewMedia.url"
+            class="max-h-[78vh] w-full bg-black"
+            controls
+            autoplay
+          ></video>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>

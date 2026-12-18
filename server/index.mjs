@@ -16,7 +16,25 @@ import {
   loginAppUser,
   logoutAppUser,
   fetchPublicSystemStatus,
+  fetchAppUser,
 } from './authService.mjs';
+import {
+  loadStoredPlatformSession,
+  getPlatformSessionStatus,
+  savePlatformSession,
+  clearPlatformSession,
+  storageReady,
+  CLOUD_ENDPOINT,
+  CLOUD_OAUTH_RELAY,
+  CLOUD_PUBLISHABLE_KEY,
+} from './platformSession.mjs';
+import {
+  HttpError,
+  createMediaUploadTicket,
+  commitMedia,
+  getMediaSignedUrl,
+  removeMedia,
+} from './mediaService.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -53,6 +71,15 @@ function readBody(req) {
 function bearerToken(req) {
   const header = req.headers.authorization ?? '';
   return header.startsWith('Bearer ') ? header.slice(7) : '';
+}
+
+async function requireAdmin(req) {
+  const token = bearerToken(req);
+  if (!token) throw new HttpError(401, '缺少登录 token');
+  const user = await fetchAppUser(token);
+  if (!user?.id) throw new HttpError(401, '登录状态已过期');
+  if (user.role !== 'admin') throw new HttpError(403, '仅系统管理员可操作云存储连接');
+  return user;
 }
 
 function sendJson(res, status, payload) {
@@ -95,6 +122,60 @@ async function handleApi(req, res, url) {
   }
 
   if (!token) return sendJson(res, 401, { error: '缺少登录 token' });
+
+  if (req.method === 'GET' && path === '/api/platform-session/status') {
+    await requireAdmin(req);
+    if (!getPlatformSessionStatus().linked) await loadStoredPlatformSession();
+    return sendJson(res, 200, {
+      ...getPlatformSessionStatus(),
+      storageReady: await storageReady(),
+    });
+  }
+
+  if (req.method === 'GET' && path === '/api/platform-session/config') {
+    await requireAdmin(req);
+    return sendJson(res, 200, {
+      endpoint: CLOUD_ENDPOINT,
+      oauthRelayBaseUrl: CLOUD_OAUTH_RELAY,
+      publishableKey: CLOUD_PUBLISHABLE_KEY,
+    });
+  }
+
+  if (req.method === 'POST' && path === '/api/platform-session') {
+    await requireAdmin(req);
+    const body = await readBody(req);
+    await savePlatformSession(body.session);
+    return sendJson(res, 200, {
+      ...getPlatformSessionStatus(),
+      storageReady: await storageReady(),
+    });
+  }
+
+  if (req.method === 'DELETE' && path === '/api/platform-session') {
+    await requireAdmin(req);
+    await clearPlatformSession();
+    return sendJson(res, 200, { linked: false });
+  }
+
+  if (req.method === 'POST' && path === '/api/test-method-media/sign-upload') {
+    const body = await readBody(req);
+    return sendJson(res, 200, await createMediaUploadTicket(token, body));
+  }
+
+  if (req.method === 'POST' && path === '/api/test-method-media') {
+    const body = await readBody(req);
+    return sendJson(res, 200, { media: await commitMedia(token, body) });
+  }
+
+  if (req.method === 'POST' && /^\/api\/test-method-media\/[^/]+\/url$/.test(path)) {
+    const mediaId = path.split('/')[3];
+    return sendJson(res, 200, await getMediaSignedUrl(token, mediaId));
+  }
+
+  if (req.method === 'DELETE' && /^\/api\/test-method-media\/[^/]+$/.test(path)) {
+    const mediaId = path.split('/').pop();
+    return sendJson(res, 200, await removeMedia(token, mediaId));
+  }
 
   if (req.method === 'GET' && path === '/api/ai/models') {
     return sendJson(res, 200, { configs: await listProviderConfigs(token) });
@@ -191,6 +272,8 @@ async function serveStatic(res, pathname) {
   }
 }
 
+await loadStoredPlatformSession();
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   try {
@@ -198,8 +281,9 @@ const server = createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: '方法不支持' });
     await serveStatic(res, url.pathname);
   } catch (error) {
+    const status = error instanceof HttpError ? error.status : 400;
     const message = error instanceof Error ? error.message : '服务器错误';
-    sendJson(res, 400, { error: message });
+    sendJson(res, status, { error: message });
   }
 });
 

@@ -93,3 +93,7 @@ export async function logoutAppUser(token) {
 export async function fetchPublicSystemStatus() {
   return rpc('app_get_public_system_status', {});
 }
+
+export async function fetchAppUser(token) {
+  return rpc('app_current_user', { p_token: token });
+}

@@ -89,7 +89,7 @@ REVOKE ALL ON public.app_sessions FROM PUBLIC;
 
 -- 2026-12-18 追加字段：evaluations.uploaded_by / is_locked / locked_by / locked_at
 -- test_method_docs 与 app_get_test_method_doc / app_save_test_method_doc
--- 按 node_id 保存测试方法正文；媒体附件方案见 docs/test-method-media-storage.md（需云存储登录态桥接）。
+-- 按 node_id 保存测试方法正文；媒体附件设计见 docs/test-method-media-storage.md。
 
 CREATE TABLE IF NOT EXISTS public.test_method_docs (
   node_id text PRIMARY KEY,
@@ -102,6 +102,25 @@ CREATE TABLE IF NOT EXISTS public.test_method_docs (
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2026-12-18 测试方法媒体附件与管理员云存储授权
+CREATE TABLE IF NOT EXISTS public.test_method_media (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  node_id text NOT NULL,
+  kind text NOT NULL,
+  storage_path text NOT NULL UNIQUE,
+  file_name text NOT NULL,
+  mime_type text NOT NULL DEFAULT '',
+  size_bytes bigint NOT NULL DEFAULT 0,
+  uploaded_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.app_platform_sessions (
+  id text PRIMARY KEY,
+  session_enc text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- 兼容历史云端评测表：未登录 WorkBuddy Auth 的自定义账号写入时使用应用默认 owner。
