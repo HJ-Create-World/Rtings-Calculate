@@ -182,6 +182,7 @@ export async function logoutAppUser(token: string): Promise<void> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'X-App-Token': token,
       Authorization: `Bearer ${token}`
     }
   });

@@ -28,6 +28,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      'X-App-Token': appToken(),
       Authorization: `Bearer ${appToken()}`,
       ...(init?.headers ?? {})
     }

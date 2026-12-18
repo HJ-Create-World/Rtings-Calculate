@@ -69,6 +69,8 @@ function readBody(req) {
 }
 
 function bearerToken(req) {
+  const appToken = req.headers['x-app-token'];
+  if (typeof appToken === 'string' && appToken.trim()) return appToken.trim();
   const header = req.headers.authorization ?? '';
   return header.startsWith('Bearer ') ? header.slice(7) : '';
 }

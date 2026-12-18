@@ -116,6 +116,7 @@ async function mediaServerRequest<T>(token: string, path: string, init?: Request
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      'X-App-Token': token,
       Authorization: `Bearer ${token}`,
       ...(init?.headers ?? {})
     }
