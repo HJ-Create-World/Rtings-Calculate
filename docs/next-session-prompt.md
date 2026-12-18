@@ -43,7 +43,7 @@
 - 顶栏主题入口与账号卡同高对齐
 - 云端历史：上传人/锁定状态/锁定人；本人或管理员可锁定/解锁，锁定后数据库拒绝对 `app_upsert_evaluation` 的修改；「修改」与「另存为」副本
 - 测试方法正文：按 `node_id` 保存 6 个字段到 `test_method_docs`，页面可编辑保存
-- 测试方法附件：`test_method_media` 元数据 + 云存储上传/在线查看/下载/删除，支持图片（20MB）、文档（100MB）、视频（500MB）
+- 测试方法附件：`test_method_media` 元数据 + 云存储上传/在线查看/下载/替换/删除，支持图片（20MB）、文档（100MB）、视频（500MB）
 
 ### 云存储方案（核心）
 - 采用「管理员一次 OAuth 授权，全员共享应用级云存储」模式，即 B 方案
@@ -52,7 +52,7 @@
 - 普通工程师只用本系统账号，不需要登录 WorkBuddy 或微信
 - Node 后端通过 `serverSessionStorage` 把平台会话提供给 SDK；SDK accessToken 到期会用 refreshToken 自动续期并回写云库
 - 存储路径：`shared/<平台授权账号UID>/test-methods/<nodeId>/<uuid>-<safeFileName>`
-- 上传：后端签发 signed upload URL → 浏览器直传；查看/下载：后端生成 600 秒 signed URL；删除：校验本人或管理员
+- 上传：后端签发 signed upload URL → 浏览器直传；查看/下载：后端生成 600 秒 signed URL；替换/删除：校验本人或管理员，替换需与原附件类型一致并清理旧对象
 - 关键坑：平台网关会覆盖 `Authorization`，自定义接口必须使用 `X-App-Token` 头，服务端优先读 `X-App-Token`，`Authorization` 只做兼容兜底
 - 关键坑：自定义账号没有 Cloud Auth 会话，不能直接浏览器调 `cloud.storage`，否则 `MISSING_CREDENTIALS`
 - 构建产物输出到 `server/static`，不要改回 `dist`，否则 Node 服务线上找不到 `index.html`
@@ -65,11 +65,11 @@
    - 之前线上管理员连接失败，根因是网关覆盖 `Authorization`，导致后端误报“登录状态已过期”
    - 已改为 `X-App-Token` 并部署提交 `2a57b20`
    - 线上验证：用临时管理员验证 `/api/platform-session/status` 返回 `linked:false` 正常；临时管理员已清理
-   - 最新文案/文档提交 `b216911` 因发布时网络上传失败，可能未上线；不影响核心连接修复
+   - 2026-12-18 16:16 已补发：包含 `b216911` 文案与附件替换功能的构建已在线（`assets/index-CJmACZ5P.js`）；云端已执行 `test_method_media.updated_at` 与 `app_replace_test_method_media` 迁移；核心连接修复 `2a57b20` 也在线
    - 下一步：管理员刷新页面（Ctrl+F5）并重新登录系统账号（如果仍显示旧错误），进入「系统管理 → 云存储授权」点击「连接云存储账号」，完成一次平台 OAuth 授权；然后验证：
      a. 状态显示已连接 / 云存储可用
      b. 用管理员账号在「测试方法页」上传一张小图片
-     c. 在线查看、下载、删除都正常
+     c. 在线查看、替换、下载、删除都正常
      d. 普通工程师账号（拥有 test_method 权限）上传/查看，确认不需要平台登录
      e. 断开授权后确认无法生成访问链接，再重新连接
    - 如果连接仍失败，先看 `/api/platform-session/status` 是否 200，再看浏览器 devtools 的请求头里是否有 `X-App-Token`，以及服务端是否拿到管理员 token
