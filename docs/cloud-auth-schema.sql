@@ -88,6 +88,9 @@ REVOKE ALL ON public.app_sessions FROM PUBLIC;
 -- 以已有云端评测为基准创建独立副本：写入当前用户 uploaded_by，副本默认未锁定。
 
 -- 2026-12-18 追加字段：evaluations.uploaded_by / is_locked / locked_by / locked_at
+-- test_method_media 附件替换：updated_at 记录最近替换时间；app_list_test_method_media / app_get_test_method_media 返回 updatedAt。
+-- app_replace_test_method_media(p_token, p_media_id, p_storage_path, p_file_name, p_mime_type, p_size_bytes)
+-- 仅上传人本人或管理员可替换，保持原 kind 与 node_id，替换成功后由 Node 清理旧对象。
 -- test_method_docs 与 app_get_test_method_doc / app_save_test_method_doc
 -- 按 node_id 保存测试方法正文；媒体附件设计见 docs/test-method-media-storage.md。
 
@@ -114,7 +117,8 @@ CREATE TABLE IF NOT EXISTS public.test_method_media (
   mime_type text NOT NULL DEFAULT '',
   size_bytes bigint NOT NULL DEFAULT 0,
   uploaded_by uuid NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.app_platform_sessions (

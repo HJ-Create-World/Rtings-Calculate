@@ -330,6 +330,7 @@ shared/<平台授权账号UID>/test-methods/<nodeId>/<uuid>-<safeFileName>
 - 上传完成后再 `exists` 校验，然后写数据库元数据
 - 元数据与对象存储路径分离
 - 删除附件时先通过 RPC 校验“本人或管理员”，再删元数据并清理对象
+- 替换附件时先上传新对象，再校验“本人或管理员”并更新元数据，成功后清理旧对象；新文件类型需与原附件一致
 
 本项目限制：
 
@@ -350,6 +351,7 @@ DELETE /api/platform-session
 POST   /api/test-method-media/sign-upload
 POST   /api/test-method-media
 POST   /api/test-method-media/:id/url
+PUT    /api/test-method-media/:id
 DELETE /api/test-method-media/:id
 ```
 
@@ -363,6 +365,7 @@ app_platform_session_delete(p_server_secret)
 app_list_test_method_media(p_token, p_node_id)
 app_add_test_method_media(p_token, p_node_id, p_kind, p_storage_path, p_file_name, p_mime_type, p_size_bytes)
 app_get_test_method_media(p_token, p_media_id)
+app_replace_test_method_media(p_token, p_media_id, p_storage_path, p_file_name, p_mime_type, p_size_bytes)
 app_delete_test_method_media(p_token, p_media_id)
 ```
 
@@ -411,6 +414,7 @@ app_delete_test_method_media(p_token, p_media_id)
 - [ ] signed upload URL 直传
 - [ ] 上传后校验对象存在再写元数据
 - [ ] 查看/下载生成短时 signed URL
+- [ ] 替换附件校验本人/管理员，更新元数据后清理旧对象
 - [ ] 删除附件校验本人/管理员
 - [ ] 限制 MIME、大小、文件名清洗
 - [ ] 普通用户不登录平台账号

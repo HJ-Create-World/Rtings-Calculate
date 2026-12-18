@@ -41,6 +41,7 @@
 | `size_bytes` | 文件大小 |
 | `uploaded_by` | 上传人（本系统用户 ID） |
 | `created_at` | 上传时间 |
+| `updated_at` | 最近替换时间（未替换时等于上传时间） |
 
 ### app_platform_sessions
 
@@ -58,6 +59,7 @@ shared/<平台授权账号UID>/test-methods/<nodeId>/<uuid>-<safeFileName>
 - 浏览器不直接持有平台账号会话
 - 上传使用后端签发的短时签名 URL，文件直传对象存储
 - 在线查看/下载使用后端生成的短时签名 URL
+- 替换附件：先上传新文件，再由后端校验本人或管理员、更新元数据并清理旧对象；新文件类型需与原附件一致
 - 删除附件时同时校验本系统权限并清理对象存储
 
 ## 上传限制
@@ -71,7 +73,9 @@ shared/<平台授权账号UID>/test-methods/<nodeId>/<uuid>-<safeFileName>
 ## 权限规则
 
 - 只有具备 `test_method` 权限的账号可查看与上传
-- 只有上传人本人或系统管理员可删除附件
+- 只有上传人本人或系统管理员可替换或删除附件
+- 替换文件需与原附件类型（图片/文档/视频）一致；类型选错或要改类型时，先删除再重新上传
+- 替换成功后旧文件对象自动清理；替换失败时新上传的对象做尽力清理
 - 普通工程师无需平台账号
 - 管理员只需完成一次云存储授权；访问凭证过期时 SDK 会使用 refresh token 自动续期并回写加密表，界面上显示的是当前访问凭证有效期，不代表整个授权只有这么久
 - 授权保持时间由平台的 refresh token 生命周期决定；平台未公开固定天数，账号被撤销授权、修改密码或 refresh token 失效时才需要重新连接
@@ -89,6 +93,7 @@ DELETE /api/platform-session            管理员断开授权
 POST   /api/test-method-media/sign-upload   校验权限并签发上传 URL
 POST   /api/test-method-media               上传完成后登记元数据
 POST   /api/test-method-media/:id/url       生成短时在线查看/下载链接
+PUT    /api/test-method-media/:id           替换附件文件（本人或管理员，类型需一致）
 DELETE /api/test-method-media/:id           删除自己的附件（管理员可删任意）
 ```
 
@@ -98,6 +103,7 @@ DELETE /api/test-method-media/:id           删除自己的附件（管理员可
 app_list_test_method_media(p_token, p_node_id)
 app_add_test_method_media(p_token, p_node_id, p_kind, p_storage_path, p_file_name, p_mime_type, p_size_bytes)
 app_get_test_method_media(p_token, p_media_id)
+app_replace_test_method_media(p_token, p_media_id, p_storage_path, p_file_name, p_mime_type, p_size_bytes)
 app_delete_test_method_media(p_token, p_media_id)
 app_platform_session_get(p_server_secret)
 app_platform_session_put(p_server_secret, p_session_enc)

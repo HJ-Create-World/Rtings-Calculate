@@ -12,6 +12,7 @@ import {
   fetchTestMethodDoc,
   getTestMethodMediaUrl,
   listTestMethodMedia,
+  replaceTestMethodMedia,
   saveTestMethodDoc,
   testMethodErrorMessage,
   uploadTestMethodMedia,
@@ -264,6 +265,7 @@ const mediaNotice = ref('');
 const uploadKind = ref<TestMethodMediaKind>('image');
 const previewMedia = ref<{ media: TestMethodMedia; url: string } | null>(null);
 const previewLoadingId = ref('');
+const mediaReplacingId = ref('');
 const mediaKindOptions = [
   { value: 'image', label: '图片' },
   { value: 'video', label: '视频' },
@@ -430,6 +432,28 @@ async function downloadMedia(media: TestMethodMedia) {
     mediaError.value = testMethodErrorMessage(error, '下载附件失败');
   } finally {
     previewLoadingId.value = '';
+  }
+}
+
+async function handleReplaceMedia(media: TestMethodMedia, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  const token = session.value?.token;
+  if (!file || !token) return;
+  if (!window.confirm(`确定用「${file.name}」替换「${media.fileName}」？原文件将从云端删除。`)) return;
+  mediaReplacingId.value = media.id;
+  mediaError.value = '';
+  mediaNotice.value = '';
+  try {
+    const updated = await replaceTestMethodMedia(token, media, file);
+    mediaList.value = mediaList.value.map(item => (item.id === updated.id ? { ...item, ...updated } : item));
+    if (previewMedia.value?.media.id === media.id) previewMedia.value = null;
+    mediaNotice.value = `已替换：${updated.fileName}`;
+  } catch (error) {
+    mediaError.value = testMethodErrorMessage(error, '替换附件失败');
+  } finally {
+    mediaReplacingId.value = '';
   }
 }
 
@@ -648,6 +672,7 @@ defineExpose({ goToTestMethod });
     </div>
     <p class="mt-2 text-xs text-gray-500">
       图片 ≤ 20MB，文档 ≤ 100MB，视频 ≤ 500MB；支持 PNG/JPG/WebP、PDF/Office/文本、MP4/WebM/MOV。
+      传错文件可点附件行「替换」重新上传，原文件会被清理；类型选错请删除后重新上传。
     </p>
 
     <p v-if="mediaNotice" class="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ mediaNotice }}</p>
@@ -673,6 +698,9 @@ defineExpose({ goToTestMethod });
           <p class="mt-1 text-xs text-gray-500">
             {{ formatBytes(media.sizeBytes) }}
             <template v-if="media.createdAt"> · {{ new Date(media.createdAt).toLocaleString('zh-CN') }}</template>
+            <template v-if="media.updatedAt && media.updatedAt !== media.createdAt">
+              · 替换于 {{ new Date(media.updatedAt).toLocaleString('zh-CN') }}
+            </template>
           </p>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
@@ -684,6 +712,20 @@ defineExpose({ goToTestMethod });
           >
             {{ previewLoadingId === media.id ? '打开中…' : '在线查看' }}
           </button>
+          <label
+            v-if="isAdmin || media.uploadedBy === currentUser?.id"
+            class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            :class="mediaReplacingId === media.id ? 'pointer-events-none opacity-50' : ''"
+          >
+            <input
+              type="file"
+              class="sr-only"
+              :accept="mediaAccept[media.kind]"
+              :disabled="mediaReplacingId === media.id"
+              @change="handleReplaceMedia(media, $event)"
+            />
+            {{ mediaReplacingId === media.id ? '替换中…' : '替换' }}
+          </label>
           <button
             type="button"
             class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"

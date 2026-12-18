@@ -134,6 +134,53 @@ export async function getMediaSignedUrl(token, mediaId) {
   return { url: signed.data.signedUrl, expiresIn: 600 };
 }
 
+export async function replaceMedia(token, mediaId, body) {
+  await requireTestMethodUser(token);
+  const platformUser = await requirePlatformSession();
+  const existing = await platformDbRpc('app_get_test_method_media', {
+    p_token: token,
+    p_media_id: mediaId,
+  });
+  const storagePath = String(body.storagePath ?? '');
+  if (!storagePath.startsWith(`shared/${platformUser.user.id}/test-methods/`)) {
+    throw new HttpError(403, '附件存储路径无效');
+  }
+  if (body.kind && body.kind !== existing.kind) {
+    throw new HttpError(400, '替换文件类型需与原附件一致；如类型传错请删除后重新上传');
+  }
+  if (!String(body.fileName ?? '').trim()) throw new HttpError(400, '缺少文件名');
+  const mimeType = String(body.mimeType ?? '').toLowerCase();
+  validateUpload({
+    kind: existing.kind,
+    mimeType,
+    sizeBytes: body.sizeBytes,
+    nodeId: existing.nodeId,
+  });
+  const exists = await platformCloud().storage.exists(storagePath);
+  if (exists.error || exists.data !== true) {
+    throw new HttpError(400, '云端文件尚未上传成功，请重试');
+  }
+  const updated = await platformDbRpc('app_replace_test_method_media', {
+    p_token: token,
+    p_media_id: mediaId,
+    p_storage_path: storagePath,
+    p_file_name: safeFileName(body.fileName),
+    p_mime_type: mimeType,
+    p_size_bytes: Number(body.sizeBytes ?? 0),
+  }).catch(error => {
+    void platformCloud().storage.remove([storagePath]).catch(() => undefined);
+    throw error;
+  });
+  try {
+    if (existing.storagePath && existing.storagePath !== storagePath && await getPlatformSession()) {
+      await platformCloud().storage.remove([existing.storagePath]);
+    }
+  } catch {
+    // 元数据已替换；旧对象清理失败不阻断用户操作
+  }
+  return updated;
+}
+
 export async function removeMedia(token, mediaId) {
   await requireTestMethodUser(token);
   const media = await platformDbRpc('app_delete_test_method_media', {

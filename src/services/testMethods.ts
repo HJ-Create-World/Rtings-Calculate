@@ -12,6 +12,7 @@ export interface TestMethodMedia {
   sizeBytes: number;
   uploadedBy: string;
   createdAt: string;
+  updatedAt: string | null;
 }
 
 interface MediaUploadTicket {
@@ -95,7 +96,8 @@ function normalizeMedia(raw: Record<string, unknown>): TestMethodMedia {
     mimeType: String(raw.mimeType ?? ''),
     sizeBytes: Number(raw.sizeBytes ?? 0),
     uploadedBy: String(raw.uploadedBy),
-    createdAt: String(raw.createdAt ?? '')
+    createdAt: String(raw.createdAt ?? ''),
+    updatedAt: raw.updatedAt ? String(raw.updatedAt) : null
   };
 }
 
@@ -128,14 +130,14 @@ async function mediaServerRequest<T>(token: string, path: string, init?: Request
   return payload as T;
 }
 
-export async function uploadTestMethodMedia(
+async function uploadToTicket(
   token: string,
   input: {
     nodeId: string;
     kind: TestMethodMediaKind;
     file: File;
   }
-): Promise<TestMethodMedia> {
+): Promise<MediaUploadTicket> {
   const ticket = await mediaServerRequest<MediaUploadTicket>(token, '/api/test-method-media/sign-upload', {
     method: 'POST',
     body: JSON.stringify({
@@ -159,23 +161,54 @@ export async function uploadTestMethodMedia(
   if (uploadResult.error) {
     throw new Error(uploadResult.error.message || '文件上传失败');
   }
+  return ticket;
+}
 
+function ticketFilePayload(ticket: MediaUploadTicket) {
+  return {
+    kind: ticket.kind,
+    storagePath: ticket.storagePath,
+    fileName: ticket.fileName,
+    mimeType: ticket.mimeType,
+    sizeBytes: ticket.sizeBytes
+  };
+}
+
+export async function uploadTestMethodMedia(
+  token: string,
+  input: {
+    nodeId: string;
+    kind: TestMethodMediaKind;
+    file: File;
+  }
+): Promise<TestMethodMedia> {
+  const ticket = await uploadToTicket(token, input);
   const committed = await mediaServerRequest<{ media: Record<string, unknown> }>(
     token,
     '/api/test-method-media',
     {
       method: 'POST',
-      body: JSON.stringify({
-        nodeId: ticket.nodeId,
-        kind: ticket.kind,
-        storagePath: ticket.storagePath,
-        fileName: ticket.fileName,
-        mimeType: ticket.mimeType,
-        sizeBytes: ticket.sizeBytes
-      })
+      body: JSON.stringify({ nodeId: ticket.nodeId, ...ticketFilePayload(ticket) })
     }
   );
   return normalizeMedia(committed.media);
+}
+
+export async function replaceTestMethodMedia(
+  token: string,
+  media: TestMethodMedia,
+  file: File
+): Promise<TestMethodMedia> {
+  const ticket = await uploadToTicket(token, { nodeId: media.nodeId, kind: media.kind, file });
+  const updated = await mediaServerRequest<{ media: Record<string, unknown> }>(
+    token,
+    `/api/test-method-media/${encodeURIComponent(media.id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(ticketFilePayload(ticket))
+    }
+  );
+  return normalizeMedia(updated.media);
 }
 
 export async function getTestMethodMediaUrl(

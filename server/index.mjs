@@ -33,6 +33,7 @@ import {
   createMediaUploadTicket,
   commitMedia,
   getMediaSignedUrl,
+  replaceMedia,
   removeMedia,
 } from './mediaService.mjs';
 
@@ -172,6 +173,12 @@ async function handleApi(req, res, url) {
   if (req.method === 'POST' && /^\/api\/test-method-media\/[^/]+\/url$/.test(path)) {
     const mediaId = path.split('/')[3];
     return sendJson(res, 200, await getMediaSignedUrl(token, mediaId));
+  }
+
+  if (req.method === 'PUT' && /^\/api\/test-method-media\/[^/]+$/.test(path)) {
+    const mediaId = path.split('/').pop();
+    const body = await readBody(req);
+    return sendJson(res, 200, { media: await replaceMedia(token, mediaId, body) });
   }
 
   if (req.method === 'DELETE' && /^\/api\/test-method-media\/[^/]+$/.test(path)) {
