@@ -4,14 +4,18 @@ import { useRouter } from 'vue-router';
 import ChartCard from '../components/ChartCard.vue';
 import GroupRadarChart from '../components/charts/GroupRadarChart.vue';
 import TestItemDetailTable from '../components/TestItemDetailTable.vue';
+import CloudSaveAsDialog from '../components/admin/CloudSaveAsDialog.vue';
 import { evaluateRule } from '../core/evaluate';
 import { buildDraftInputs, useEvaluationDraft } from '../composables/useEvaluationDraft';
 import { useAuth } from '../composables/useAuth';
 import { getRuleForVersion, useRuleRuntime } from '../composables/useRuleRuntime';
 import {
+  cloneCloudEvaluation,
   cloudEvaluationToDraft,
   cloudErrorMessage,
-  listCloudEvaluations
+  listCloudEvaluations,
+  lockCloudEvaluation,
+  unlockCloudEvaluation
 } from '../services/cloud';
 import type { CloudEvaluation } from '../services/cloud';
 import { formatScore, statusClass, statusLabel } from '../utils/format';
@@ -21,7 +25,7 @@ import { cardClass, inputClass, mutedTextClass, primaryButtonClass, secondaryBut
 
 const router = useRouter();
 const { replaceDraft } = useEvaluationDraft();
-const { session } = useAuth();
+const { session, currentUser, isAdmin, canEnterScore } = useAuth();
 const { currentRule } = useRuleRuntime();
 
 const records = ref<CloudEvaluation[]>([]);
@@ -30,6 +34,11 @@ const error = ref('');
 const keyword = ref('');
 const selectedId = ref('');
 const exporting = ref(false);
+const saveAsOpen = ref(false);
+const cloneSubmitting = ref(false);
+const cloneError = ref('');
+const lockSaving = ref(false);
+const notice = ref('');
 const selectedGroupId = ref(currentRule.value.rootId ? getMainDimensionNodes(currentRule.value.nodes, currentRule.value.rootId)[0]?.id ?? '' : '');
 
 async function refresh() {
@@ -63,11 +72,18 @@ const selectedRecord = computed(() =>
   records.value.find(record => record.client_id === selectedId.value) ?? filteredRecords.value[0]
 );
 
-const selectedDraft = computed(() =>
-  selectedRecord.value ? cloudEvaluationToDraft(selectedRecord.value) : null
+const selectedLocked = computed(() => selectedRecord.value?.is_locked === true);
+const canManageLock = computed(() =>
+  Boolean(selectedRecord.value) && (
+    isAdmin.value || selectedRecord.value?.uploaded_by === currentUser.value?.id
+  )
 );
 
 const selectedRule = ref(currentRule.value);
+
+const selectedDraft = computed(() =>
+  selectedRecord.value ? cloudEvaluationToDraft(selectedRecord.value, selectedRule.value) : null
+);
 
 watch(selectedRecord, async (record: CloudEvaluation | undefined) => {
   if (!record) return;
@@ -119,10 +135,81 @@ const selectedProduct = computed(() => {
   };
 });
 
+function updateSelectedRecord(updated: CloudEvaluation) {
+  const index = records.value.findIndex(record => record.client_id === updated.client_id);
+  if (index >= 0) {
+    records.value = [
+      ...records.value.slice(0, index),
+      { ...records.value[index], ...updated },
+      ...records.value.slice(index + 1)
+    ];
+  }
+}
+
+async function toggleLock(nextLocked: boolean) {
+  const token = session.value?.token;
+  const record = selectedRecord.value;
+  if (!token || !record) return;
+  lockSaving.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    const updated = nextLocked
+      ? await lockCloudEvaluation(record.client_id, token)
+      : await unlockCloudEvaluation(record.client_id, token);
+    updateSelectedRecord(updated);
+    notice.value = nextLocked ? '云端数据已锁定，只能查看，不能修改' : '云端数据已解锁';
+  } catch (exception) {
+    error.value = cloudErrorMessage(exception);
+  } finally {
+    lockSaving.value = false;
+  }
+}
+
 function loadForEdit() {
-  if (!selectedDraft.value) return;
+  if (!selectedDraft.value || selectedLocked.value || !canEnterScore.value) return;
   replaceDraft(selectedDraft.value);
   router.push('/entry');
+}
+
+function openSaveAs() {
+  if (!selectedRecord.value || !canEnterScore.value) return;
+  cloneError.value = '';
+  saveAsOpen.value = true;
+}
+
+async function confirmSaveAs(payload: {
+  brand: string;
+  model: string;
+  testDate: string;
+  engineer: string;
+  remark: string;
+}) {
+  const token = session.value?.token;
+  const source = selectedRecord.value;
+  if (!token || !source) return;
+  cloneSubmitting.value = true;
+  cloneError.value = '';
+  try {
+    const created = await cloneCloudEvaluation({
+      sourceClientId: source.client_id,
+      newClientId: crypto.randomUUID(),
+      brand: payload.brand,
+      model: payload.model,
+      testDate: payload.testDate,
+      engineer: payload.engineer,
+      remark: payload.remark
+    }, token);
+    const clonedDraft = cloudEvaluationToDraft(created, selectedRule.value);
+    replaceDraft(clonedDraft);
+    saveAsOpen.value = false;
+    notice.value = '副本已创建并载入，可修改测试数据后保存';
+    await router.push('/entry');
+  } catch (exception) {
+    cloneError.value = cloudErrorMessage(exception);
+  } finally {
+    cloneSubmitting.value = false;
+  }
 }
 
 async function exportExcel() {
@@ -140,7 +227,7 @@ async function exportExcel() {
   <section class="mb-8">
     <h1 :class="['text-3xl md:text-4xl', sectionTitleClass]">云端数据</h1>
     <p :class="['mt-2 text-sm md:text-base', mutedTextClass]">
-      查看云端评测输入，载入修改，并导出完整 Excel 报告
+      查看云端评测输入，修改或另存为副本，锁定后仅支持查看与导出
     </p>
   </section>
 
@@ -157,6 +244,7 @@ async function exportExcel() {
       </button>
     </div>
 
+    <p v-if="notice" class="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ notice }}</p>
     <p v-if="error" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{{ error }}</p>
     <p v-else-if="loading" :class="['mt-4 text-sm', mutedTextClass]">正在加载云端评测…</p>
     <p v-else-if="!records.length" :class="['mt-4 text-sm', mutedTextClass]">
@@ -171,6 +259,7 @@ async function exportExcel() {
             <th class="px-4 py-3 text-left font-semibold text-gray-900">测试日期</th>
             <th class="px-4 py-3 text-left font-semibold text-gray-900">工程师</th>
             <th class="px-4 py-3 text-left font-semibold text-gray-900">规则版本</th>
+            <th class="px-4 py-3 text-left font-semibold text-gray-900">状态</th>
             <th class="px-4 py-3 text-right font-semibold text-gray-900">总分</th>
           </tr>
         </thead>
@@ -189,6 +278,15 @@ async function exportExcel() {
             <td class="px-4 py-3 text-gray-700">{{ record.test_date || '—' }}</td>
             <td class="px-4 py-3 text-gray-700">{{ record.engineer || '—' }}</td>
             <td class="px-4 py-3 text-gray-700">{{ record.rule_version }}</td>
+            <td class="px-4 py-3">
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium"
+                :class="record.is_locked ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
+                {{ record.is_locked ? '已锁定' : '可修改' }}
+              </span>
+            </td>
             <td class="px-4 py-3 text-right font-medium text-blue-700">
               {{ formatScore(record.expected_total) }}
             </td>
@@ -224,7 +322,38 @@ async function exportExcel() {
           </span>
         </div>
         <div class="flex flex-wrap gap-3">
-          <button :class="primaryButtonClass" @click="loadForEdit">载入并修改</button>
+          <button
+            v-if="canEnterScore"
+            :class="primaryButtonClass"
+            :disabled="selectedLocked"
+            :title="selectedLocked ? '云端数据已锁定，解锁后可修改' : '修改当前数据'"
+            @click="loadForEdit"
+          >
+            修改
+          </button>
+          <button
+            v-if="canEnterScore"
+            :class="secondaryButtonClass"
+            @click="openSaveAs"
+          >
+            另存为
+          </button>
+          <button
+            v-if="canEnterScore && canManageLock && !selectedLocked"
+            :class="secondaryButtonClass"
+            :disabled="lockSaving"
+            @click="toggleLock(true)"
+          >
+            {{ lockSaving ? '锁定中…' : '锁定' }}
+          </button>
+          <button
+            v-if="canEnterScore && canManageLock && selectedLocked"
+            :class="secondaryButtonClass"
+            :disabled="lockSaving"
+            @click="toggleLock(false)"
+          >
+            {{ lockSaving ? '解锁中…' : '解锁' }}
+          </button>
           <button :class="secondaryButtonClass" :disabled="exporting" @click="exportExcel">
             {{ exporting ? '导出中…' : '导出完整 Excel' }}
           </button>
@@ -253,5 +382,15 @@ async function exportExcel() {
     :top-groups="topGroups"
     :selected-group-id="selectedGroupId"
     @update:selected-group-id="selectedGroupId = $event"
+  />
+
+  <CloudSaveAsDialog
+    v-if="saveAsOpen && selectedRecord"
+    :source="selectedRecord"
+    :default-engineer="currentUser?.name ?? ''"
+    :submitting="cloneSubmitting"
+    :error="cloneError"
+    @cancel="saveAsOpen = false"
+    @confirm="confirmSaveAs"
   />
 </template>

@@ -5,13 +5,21 @@ import type { ChartConfiguration } from 'chart.js';
 import BaseChart from '../components/charts/BaseChart.vue';
 import UiSelect from '../components/UiSelect.vue';
 import { rtingsBaselinesV3 } from '../data/rtingsRule';
+import { useAuth } from '../composables/useAuth';
 import { useRuleRuntime } from '../composables/useRuleRuntime';
+import {
+  fetchTestMethodDoc,
+  saveTestMethodDoc,
+  testMethodErrorMessage,
+  type TestMethodDoc
+} from '../services/testMethods';
 import type { ObjectiveMapping, ScoreNode } from '../core/types';
-import { cardClass, mutedTextClass, sectionTitleClass } from '../utils/ui';
+import { cardClass, inputClass, mutedTextClass, primaryButtonClass, secondaryButtonClass, sectionTitleClass } from '../utils/ui';
 
 const route = useRoute();
 const router = useRouter();
 const { currentRule } = useRuleRuntime();
+const { session } = useAuth();
 
 const props = defineProps<{ rangeMax?: number }>();
 
@@ -213,28 +221,102 @@ const distributionConfiguration = computed<ChartConfiguration<'bar'>>(() => {
   };
 });
 
-const methodPlaceholders = [
-  {
-    title: '测试设备',
-    placeholder: '待补充：设备型号、校准状态、连接方式与关键参数'
-  },
-  {
-    title: '测试环境',
-    placeholder: '待补充：环境光照、温湿度、屏幕设置与测试距离'
-  },
-  {
-    title: '测试步骤',
-    placeholder: '待补充：测试准备、执行动作、判定口径与复测规则'
-  },
-  {
-    title: '数据处理',
-    placeholder: '待补充：采样方式、平均值/中位数、剔除规则与单位换算'
-  },
-  {
-    title: '备注与风险',
-    placeholder: '待补充：边界情况、方法差异、机型注意事项'
+const methodFields = [
+  { key: 'summary', title: '测试目的与评分口径', placeholder: '说明测试目的、使用场景以及得分判定口径' },
+  { key: 'equipment', title: '测试设备', placeholder: '设备型号、校准状态、连接方式与关键参数' },
+  { key: 'environment', title: '测试环境', placeholder: '环境光照、温湿度、屏幕设置与测试距离' },
+  { key: 'steps', title: '测试步骤', placeholder: '测试准备、执行动作、判定口径与复测规则' },
+  { key: 'dataProcessing', title: '数据处理', placeholder: '采样方式、平均值/中位数、剔除规则与单位换算' },
+  { key: 'notes', title: '备注与风险', placeholder: '边界情况、方法差异、机型注意事项' }
+] as const;
+
+function emptyMethodDoc(nodeId = ''): TestMethodDoc {
+  return {
+    nodeId,
+    summary: '',
+    equipment: '',
+    environment: '',
+    steps: '',
+    dataProcessing: '',
+    notes: '',
+    updatedAt: null
+  };
+}
+
+const methodDoc = ref<TestMethodDoc>(emptyMethodDoc());
+const methodForm = ref<TestMethodDoc>(emptyMethodDoc());
+const methodLoading = ref(false);
+const methodSaving = ref(false);
+const methodEditing = ref(false);
+const methodError = ref('');
+const methodNotice = ref('');
+
+const hasMethodContent = computed(() =>
+  methodFields.some(field => Boolean(methodDoc.value[field.key].trim()))
+);
+
+async function loadMethodDoc(nodeId: string) {
+  const token = session.value?.token;
+  methodError.value = '';
+  methodNotice.value = '';
+  methodEditing.value = false;
+  methodDoc.value = emptyMethodDoc(nodeId);
+  methodForm.value = emptyMethodDoc(nodeId);
+  if (!token || !nodeId) return;
+  methodLoading.value = true;
+  try {
+    const doc = await fetchTestMethodDoc(token, nodeId);
+    methodDoc.value = doc;
+    methodForm.value = { ...doc };
+  } catch (error) {
+    methodError.value = testMethodErrorMessage(error);
+  } finally {
+    methodLoading.value = false;
   }
-];
+}
+
+function startMethodEdit() {
+  methodForm.value = { ...methodDoc.value };
+  methodError.value = '';
+  methodNotice.value = '';
+  methodEditing.value = true;
+}
+
+function cancelMethodEdit() {
+  methodForm.value = { ...methodDoc.value };
+  methodEditing.value = false;
+  methodError.value = '';
+}
+
+async function saveMethodDoc() {
+  const token = session.value?.token;
+  if (!token || !selectedNodeId.value) return;
+  methodSaving.value = true;
+  methodError.value = '';
+  methodNotice.value = '';
+  try {
+    const saved = await saveTestMethodDoc(token, selectedNodeId.value, {
+      summary: methodForm.value.summary,
+      equipment: methodForm.value.equipment,
+      environment: methodForm.value.environment,
+      steps: methodForm.value.steps,
+      dataProcessing: methodForm.value.dataProcessing,
+      notes: methodForm.value.notes
+    });
+    methodDoc.value = saved;
+    methodForm.value = { ...saved };
+    methodEditing.value = false;
+    methodNotice.value = '测试方法已保存到云端';
+  } catch (error) {
+    methodError.value = testMethodErrorMessage(error, '保存测试方法失败');
+  } finally {
+    methodSaving.value = false;
+  }
+}
+
+watch(selectedNodeId, nodeId => {
+  void loadMethodDoc(nodeId);
+}, { immediate: true });
 
 const mappingTypeLabel = computed(() => {
   const kind = mapping.value?.kind;
@@ -305,8 +387,12 @@ defineExpose({ goToTestMethod });
 
       <article class="rounded-xl bg-blue-50 p-5">
         <h3 class="text-base font-semibold text-blue-700">测试方法</h3>
-        <p class="mt-2 text-sm text-blue-700">
-          方法资料暂未录入；当前页面先展示系统内部已确认的评分规则与数据分布。
+        <p class="mt-2 text-sm leading-6 text-blue-700">
+          记录测试目的、设备、环境、步骤、数据处理与风险备注。
+          保存后按测试项沉淀到云端，所有人查看当前测试项时都会看到统一版本。
+        </p>
+        <p class="mt-3 text-xs text-blue-700">
+          当前状态：{{ hasMethodContent ? '已录入' : '待录入' }}
         </p>
       </article>
     </div>
@@ -339,18 +425,63 @@ defineExpose({ goToTestMethod });
   </section>
 
   <section :class="cardClass" class="mb-6 p-6">
-    <h2 class="text-xl font-semibold tracking-tight text-gray-900">测试方法资料</h2>
-    <p :class="['mt-2 text-sm', mutedTextClass]">以下内容留空待工程师后续录入。</p>
-    <div class="mt-4 grid gap-4 md:grid-cols-2">
+    <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div>
+        <h2 class="text-xl font-semibold tracking-tight text-gray-900">测试方法资料</h2>
+        <p :class="['mt-2 text-sm', mutedTextClass]">
+          按测试项沉淀设备、环境、步骤与注意事项；保存后写入云端统一知识库。
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="!methodEditing" :class="primaryButtonClass" :disabled="methodLoading" @click="startMethodEdit">
+          {{ hasMethodContent ? '编辑测试方法' : '录入测试方法' }}
+        </button>
+        <template v-else>
+          <button :class="secondaryButtonClass" :disabled="methodSaving" @click="cancelMethodEdit">取消</button>
+          <button :class="primaryButtonClass" :disabled="methodSaving" @click="saveMethodDoc">
+            {{ methodSaving ? '保存中…' : '保存到云端' }}
+          </button>
+        </template>
+      </div>
+    </div>
+
+    <p v-if="methodNotice" class="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ methodNotice }}</p>
+    <p v-if="methodError" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{{ methodError }}</p>
+    <p v-if="methodLoading" :class="['mt-4 text-sm', mutedTextClass]">正在读取测试方法…</p>
+
+    <div v-if="methodEditing" class="mt-4 grid gap-4">
+      <label v-for="field in methodFields" :key="field.key" class="grid gap-2">
+        <span class="text-sm font-medium text-gray-700">{{ field.title }}</span>
+        <textarea
+          v-model="methodForm[field.key]"
+          rows="4"
+          :class="inputClass"
+          :placeholder="field.placeholder"
+        />
+      </label>
+    </div>
+
+    <div v-else class="mt-4 grid gap-4 md:grid-cols-2">
       <article
-        v-for="item in methodPlaceholders"
-        :key="item.title"
-        class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4"
+        v-for="field in methodFields"
+        :key="field.key"
+        class="rounded-xl border border-gray-200 bg-gray-50 p-4"
+        :class="field.key === 'steps' ? 'md:col-span-2' : ''"
       >
-        <h3 class="text-sm font-semibold text-gray-900">{{ item.title }}</h3>
-        <p :class="['mt-2 text-sm', mutedTextClass]">{{ item.placeholder }}</p>
+        <h3 class="text-sm font-semibold text-gray-900">{{ field.title }}</h3>
+        <p
+          v-if="methodDoc[field.key].trim()"
+          class="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-700"
+        >
+          {{ methodDoc[field.key] }}
+        </p>
+        <p v-else :class="['mt-2 text-sm', mutedTextClass]">尚未录入</p>
       </article>
     </div>
+
+    <p v-if="methodDoc.updatedAt" :class="['mt-4 text-xs', mutedTextClass]">
+      最近更新：{{ new Date(methodDoc.updatedAt).toLocaleString('zh-CN') }}
+    </p>
   </section>
 
   <section :class="cardClass" class="p-6">

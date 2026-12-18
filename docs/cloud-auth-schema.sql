@@ -81,6 +81,28 @@ REVOKE ALL ON public.app_sessions FROM PUBLIC;
 -- app_upsert_evaluation(p_token, p_evaluation jsonb) RETURNS evaluations
 -- 需 score_entry 权限；按 client_id upsert 评测。
 -- p_evaluation 需包含 client_id/rule_version/inputs，可包含品牌、型号、测试信息与 expected_total。
+-- 新记录写入 uploaded_by；已锁定记录禁止修改。
+-- app_lock_evaluation(p_token, p_client_id) / app_unlock_evaluation(p_token, p_client_id)
+-- 上传人本人可锁定自己的数据，上传人本人或管理员可解锁；锁定后 app_upsert_evaluation 拒绝写入。
+-- app_clone_evaluation(p_token, p_source_client_id, p_new_client_id, p_brand, p_model, p_test_date, p_engineer, p_remark)
+-- 以已有云端评测为基准创建独立副本：写入当前用户 uploaded_by，副本默认未锁定。
+
+-- 2026-12-18 追加字段：evaluations.uploaded_by / is_locked / locked_by / locked_at
+-- test_method_docs 与 app_get_test_method_doc / app_save_test_method_doc
+-- 按 node_id 保存测试方法正文；媒体附件方案见 docs/test-method-media-storage.md（需云存储登录态桥接）。
+
+CREATE TABLE IF NOT EXISTS public.test_method_docs (
+  node_id text PRIMARY KEY,
+  summary text NOT NULL DEFAULT '',
+  equipment text NOT NULL DEFAULT '',
+  environment text NOT NULL DEFAULT '',
+  steps text NOT NULL DEFAULT '',
+  data_processing text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 
 -- 兼容历史云端评测表：未登录 WorkBuddy Auth 的自定义账号写入时使用应用默认 owner。
 ALTER TABLE public.evaluations ALTER COLUMN owner_id SET DEFAULT 'app';

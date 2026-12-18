@@ -35,6 +35,10 @@ export interface CloudEvaluation {
   status: string;
   inputs: Record<string, EvaluationDraftValue>;
   expected_total: number | null;
+  uploaded_by?: string | null;
+  is_locked?: boolean;
+  locked_by?: string | null;
+  locked_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -175,6 +179,59 @@ export async function saveEvaluationToCloud(
     await rpcWithRetry('app_upsert_evaluation', {
       p_token: appToken,
       p_evaluation: toRecord(draft, expectedTotal) as unknown as Record<string, unknown>
+    })
+  );
+  return result as CloudEvaluation;
+}
+
+export async function lockCloudEvaluation(
+  clientId: string,
+  appToken: string
+): Promise<CloudEvaluation> {
+  const result = unwrap(
+    await rpcWithRetry('app_lock_evaluation', {
+      p_token: appToken,
+      p_client_id: clientId
+    })
+  );
+  return result as CloudEvaluation;
+}
+
+export async function unlockCloudEvaluation(
+  clientId: string,
+  appToken: string
+): Promise<CloudEvaluation> {
+  const result = unwrap(
+    await rpcWithRetry('app_unlock_evaluation', {
+      p_token: appToken,
+      p_client_id: clientId
+    })
+  );
+  return result as CloudEvaluation;
+}
+
+export async function cloneCloudEvaluation(
+  input: {
+    sourceClientId: string;
+    newClientId: string;
+    brand: string;
+    model: string;
+    testDate: string;
+    engineer: string;
+    remark: string;
+  },
+  appToken: string
+): Promise<CloudEvaluation> {
+  const result = unwrap(
+    await rpcWithRetry('app_clone_evaluation', {
+      p_token: appToken,
+      p_source_client_id: input.sourceClientId,
+      p_new_client_id: input.newClientId,
+      p_brand: input.brand,
+      p_model: input.model,
+      p_test_date: input.testDate,
+      p_engineer: input.engineer,
+      p_remark: input.remark
     })
   );
   return result as CloudEvaluation;
