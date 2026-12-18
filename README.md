@@ -19,6 +19,8 @@
   - `docs/data-architecture.md`
   - `docs/theme-layout-assessment.md`
   - `docs/test-method-media-storage.md`
+  - `docs/cloud-service-storage-playbook.md`
+  - `docs/next-session-prompt.md`
   - `docs/project-log.md`
 
 ## 核心目标
